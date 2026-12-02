@@ -14,6 +14,11 @@ export class Bullet {
 
   constructor(target, x, y, damageAmt, newColor) {
     if(!target || !target.exists()) { return; }
+    const direction = target.pos.sub(vec2(x, y));
+    if(direction.len() === 0) {
+      target.takeDamage(damageAmt);
+      return;
+    }
     this.gameObj = add([
       circle(10),
       color(newColor),
@@ -27,14 +32,12 @@ export class Bullet {
       "bullet"
     ]);
     
-    this.dir = target.pos.sub(this.gameObj.pos).unit();
+    this.dir = direction.unit();
     this.speed = 500;
     
     this.damageAmt = damageAmt;
     this.gameObj.onCollide("enemy", (enemy) => {
       if(!this.gameObj.exists()) return;
-      // destroy(enemy);
-      
       enemy.takeDamage(this.damageAmt)
       destroy(this.gameObj);
     });

@@ -1,31 +1,29 @@
 import { Enemy } from "../classes/enemy.js";
 import { Bullet } from "../classes/turrets/bullet.js";
-import { TurretA, TurretB, TurretC } from "../classes/turrets/turret.js";
-import { TrapA, TrapB, TrapC } from "../classes/traps/trap.js";
-import { ARENA_PIPE } from "../classes/game-data.js";
+import { Explosion } from "../classes/traps/trap.js";
+import { ARENA_PIPE, DEFENSE_TYPES } from "../classes/game-data.js";
 import { HUD } from "../classes/hud.js";
 
 // Keep the original arena and player movement structure. The scene renders a
 // particular pipe's battle; GameData owns its clock, guards and defenses.
-const defenseTypes = [TrapA, TrapB, TrapC, TurretA, TurretB, TurretC];
-const defenseNames = ["trapA", "trapB", "trapC", "turretA", "turretB", "turretC"];
+const defenseNames = Object.keys(DEFENSE_TYPES);
 
 export function make() {
-  scene("arena", ({playerData, gameData}) => {
+  scene("arena", ({playerData, gameData, returnPosition}) => {
     setBackground(rgb(198, 178, 128));
-    camPos(width() / 2, height() / 2);
+    setCamPos(width() / 2, height() / 2);
     const tile = gameData.defenseTarget;
     const returnScene = gameData.arenaReturn || "desert";
     playerData.spawnPos = vec2(width() / 2, height() - 200);
-    const player = makePlayer(playerData, gameData);
+    let leaving = false;
+    const player = makePlayer(playerData, () => !leaving && !get("inventory").length);
     gameData.startScene();
     const hud = new HUD(playerData, gameData);
     hud.add();
 
     let selected = 0;
     let notice = "Choose a crafted defense and place it where you stand.";
-    let lastResult = gameData.lastDefense;
-    let leaving = false;
+    let lastResult = tile && tile.lastDefense;
     let eventId = tile && tile.defense ? tile.defense.eventId : 0;
     const deviceViews = Object.create(null);
     const enemyViews = Object.create(null);
@@ -42,13 +40,14 @@ export function make() {
       pos(ARENA_PIPE.x, ARENA_PIPE.y + 45),
       anchor("center"), color(BLACK), z(3)
     ]);
+    add([rect(820, 146, {radius: 8}), pos(5, 5), color(rgb(35, 35, 35)), opacity(0.85), fixed(), z(999)]);
     const sceneName = add([
       text("Pipe Defense", {size: 38}), pos(20, 20), color(WHITE), fixed(), z(1001)
     ]);
     const status = add([
       text("", {size: 24}), pos(20, 75), color(WHITE), fixed(), z(1001)
     ]);
-    const pipeBar = add([
+    add([
       rect(340, 20), pos(20, 112), color(rgb(38, 42, 47)), fixed(), z(1000)
     ]);
     const integrity = add([
@@ -59,11 +58,11 @@ export function make() {
       color(rgb(25, 28, 34)), opacity(0.9), fixed(), z(1000)
     ]);
     const help = add([
-      text("", {size: 22}), pos(18, height() - 125), color(WHITE), fixed(), z(1001)
+      text("", {size: 20}), pos(18, height() - 125), color(WHITE), fixed(), z(1001)
     ]);
     const exit = add([
-      rect(180, 40, {radius: 6}), pos(width() / 2, height() - 150),
-      anchor("center"), color(rgb(82, 73, 63)), area(), z(5), "exit"
+      rect(180, 40, {radius: 6}), pos(width() / 2, height() - 164),
+      anchor("center"), color(rgb(82, 73, 63)), area(), z(950), "exit"
     ]);
     exit.add([text("EXIT", {size: 22}), pos(0, 0), anchor("center"), color(WHITE)]);
 
@@ -83,8 +82,7 @@ export function make() {
       gameData.defenseTarget = null;
       gameData.arenaReturn = "desert";
       if(returnScene === "town" && gameData.activeLocation) {
-        // Spawn inside the town rather than on its exit or in a wall.
-        playerData.spawnPos = vec2(width() / 2, height() - 220);
+        playerData.spawnPos = returnPosition || vec2(width() / 2, height() - 220);
         go("town", {playerData, gameData});
       } else {
         go("desert", {playerData, gameData});
@@ -96,14 +94,15 @@ export function make() {
     for(let i = 0; i < defenseNames.length; i++) {
       onKeyPress(String(i + 1), () => { selected = i; });
     }
-    onButtonPress("placeTurret", placeDefense);
+    onButtonPress("defend", placeDefense);
     onButtonPress("confirm", placeDefense);
     onButtonPress("back", leave);
     exit.onClick(leave);
     onButtonPress("attack", () => {
       if(leaving || get("inventory").length) return;
       const hits = gameData.attackDefense(tile, player.pos.x, player.pos.y);
-      if(hits) notice = "Hit " + hits + " guard(s).";
+      if(hits === null) return;
+      notice = hits ? "Hit " + hits + " guard(s)." : "No guard in range.";
       // Visual indication only: damage was already applied to the raid data.
       const slash = add([
         circle(100), pos(player.pos.x, player.pos.y), anchor("center"),
@@ -115,7 +114,7 @@ export function make() {
     onUpdate(() => {
       if(leaving) return;
       hud.update();
-      const raid = gameData.raids.find(R => R.target === tile);
+      const raid = gameData.raidFor(tile);
       const combat = raid && raid.phase === "combat";
       const devices = tile && tile.defense ? tile.defense.devices : [];
       const enemies = combat ? raid.enemies.filter(E => E.hp > 0) : [];
@@ -130,9 +129,9 @@ export function make() {
           eventId = event.id;
         }
       }
-      if(lastResult !== gameData.lastDefense) {
-        lastResult = gameData.lastDefense;
-        if(lastResult && lastResult.target === tile) {
+      if(tile && lastResult !== tile.lastDefense) {
+        lastResult = tile.lastDefense;
+        if(lastResult) {
           notice = lastResult.success ? "Patrol repelled! Pipe safe." : "Defense failed. Repair the pipe in the desert.";
         }
       }
@@ -144,8 +143,8 @@ export function make() {
       status.text = !installed ? "No active pipe — return to the desert" : raid ?
         gameData.raidStatus(raid) + (combat ? " | Guards left: " + enemies.length : "") :
         "No active patrol. Prepare defenses or return to the desert.";
-      help.text = "Move | Z/X or LB/RB: select | F/RT or Enter/South: place | Space/West: attack | Esc/East: leave\n" +
-        "Selected: " + defenseNames[selected] + " (owned " + playerData.inv[defenseNames[selected]] + ") | " +
+      help.text = "1-6 or Z/X / LB/RB Select | F / RT or Enter / South Place | Space / West Attack | Esc / East Exit\n" +
+        "Selected: " + DEFENSE_TYPES[defenseNames[selected]].label + " (owned " + playerData.inv[defenseNames[selected]] + ") | " +
         "Traps " + defenseNames.slice(0, 3).map(n => playerData.inv[n]).join("/") +
         " | Turrets " + defenseNames.slice(3).map(n => playerData.inv[n]).join("/") +
         " | Pipe " + Math.ceil(hp) + "%\n" + notice;
@@ -153,10 +152,9 @@ export function make() {
   });
 }
 
-function makePlayer(playerData, gameData) {
+function makePlayer(playerData, canMove) {
   const player = playerData.makePlayer(vec2(0.17));
   const SPEED = 300;
-  const canMove = () => !get("inventory").length;
 
   onButtonDown("moveUp", () => { if(canMove()) player.move(0, -SPEED); });
   onButtonDown("moveDown", () => { if(canMove()) player.move(0, SPEED); });
@@ -197,10 +195,9 @@ function updateDevices(devices, views) {
   for(const D of devices) {
     active.add(String(D.id));
     if(!views[D.id]) {
-      const index = defenseNames.indexOf(D.kind);
-      const device = new defenseTypes[index]();
-      const object = index < 3 ? device.add(D.x, D.y, true) : device.place(D.x, D.y, true);
-      const label = object.add([text(D.kind.slice(-1), {size: 22}), pos(0, -30), anchor("center"), color(WHITE), z(2)]);
+      const device = new DEFENSE_TYPES[D.kind]();
+      const object = device.add ? device.add(D.x, D.y, true) : device.place(D.x, D.y, true);
+      const label = object.add([text("", {size: 22}), pos(0, -30), anchor("center"), color(WHITE), z(2)]);
       views[D.id] = {object, label};
     }
     views[D.id].label.text = D.kind.slice(-1) + (D.kind.startsWith("turret") ? " " + D.durability : "");
@@ -217,6 +214,7 @@ function updateEnemies(enemies, views) {
     if(!views[E.id]) {
       const guard = new Enemy();
       const object = guard.add(E.x, E.y, true);
+      object.tag("arenaEnemy");
       const label = object.add([text("", {size: 60}), pos(0, -120), anchor("center"), color(WHITE), z(1)]);
       views[E.id] = {object, label};
     }
@@ -245,16 +243,14 @@ function updateHazards(hazards, views) {
 
 // Visual feedback for traps and turret hits, without applying damage again.
 function showEffect(event) {
-  if(event.kind === "shot") Bullet.trace(event.fromX, event.fromY, event.x, event.y);
+  if(event.kind === "trap") {
+    new Explosion(vec2(event.x,event.y),0,event.radius,0.2,rgb(...event.color)).add(true);
+    return;
+  }
+  Bullet.trace(event.fromX, event.fromY, event.x, event.y);
   const effect = add([
-    circle(event.kind === "trap" ? event.radius : 18), pos(event.x, event.y),
+    circle(18), pos(event.x, event.y),
     anchor("center"), color(rgb(255, 170, 65)), opacity(0.45), z(15)
   ]);
   wait(0.2, () => { if(effect.exists()) destroy(effect); });
-}
-
-// Retain the original wave entry point for callers; raids are finite and
-// scheduled by GameData rather than a separate endless arena timer.
-function spawnWave(gameData, raid) {
-  if(raid && raid.phase === "warning" && gameData.elapsed >= raid.end) gameData.startDefense(raid);
 }

@@ -4,15 +4,18 @@ import { Enemy } from "./enemy.js";
 import { TrapA, TrapB, TrapC } from "./traps/trap.js";
 import { TurretA, TurretB, TurretC } from "./turrets/turret.js";
 
-// Arena uses the existing six device classes, not a second crafting system.
+// The camp and arena use the recipes and profiles on the six device classes.
 export const DEFENSE_TYPES = { trapA: TrapA, trapB: TrapB, trapC: TrapC,
     turretA: TurretA, turretB: TurretB, turretC: TurretC };
 export const ARENA_PIPE = { x: 750, y: 850 };
 const COMBAT_STEP = 0.1;
+const TIME_EPSILON = 1e-9;
 
 // Persistent world state: clock, suspicion, active pipes, and guard raids.
 var GameData = function() {
     DayNightCycle.call(this, 10, 90); // Preserve the uploaded repository's test clock.
+    this.world = this;
+    this.dayNightCycle = this;
     this.currentTile = null;
     this.activeLocation = null;
     this.desertReturn = null;
@@ -31,7 +34,7 @@ var GameData = function() {
     this.lastRaid = null;
     this.pipes = Object.create(null);
     this.raids = [];
-    // All quantities are integer liters; a normal game day is 30 ticks.
+    // Water moves in integer liters. Refill and pumping happen every five seconds.
     this.waterInterval = 5;
     this.nextWaterTime = this.waterInterval;
     this.waterTick = 0;
@@ -95,6 +98,14 @@ GameData.prototype.unregisterPipe = function(T) {
     for (var i = this.raids.length - 1; i >= 0; i--)
         if (this.raids[i].target === T)
             this.raids.splice(i, 1);
+};
+
+GameData.prototype.raidFor = function(T) {
+    return this.raids.find(R => R.target === T);
+};
+
+GameData.prototype.canDefend = function(T) {
+    return !!(T && T.pipeNetwork && (this.suspicion >= this.raidThreshold || this.raidFor(T)));
 };
 
 // The desert records world coordinates, never interior scene coordinates.
@@ -167,24 +178,25 @@ GameData.prototype.stealSupplies = function(P) {
 // Defenses are plain data attached to an installed pipe, never scene objects.
 // A repair installs a new pipe version and discards the old defenses.
 GameData.prototype.prepareDefense = function(T, P, kind, x, y) {
-    var Type = DEFENSE_TYPES[kind];
-    if (!T || !T.pipeNetwork || this.defenseTarget !== T || !Type || !Object.prototype.hasOwnProperty.call(DEFENSE_TYPES, kind))
+    if (!T || !T.pipeNetwork || this.defenseTarget !== T || !Object.hasOwn(DEFENSE_TYPES,kind))
         return "No valid pipe or defense selected.";
+    var Type = DEFENSE_TYPES[kind];
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 80 || x > 1420 || y < 170 || y > 1030)
         return "Move inside the defense area.";
     if (Math.hypot(x - ARENA_PIPE.x, y - ARENA_PIPE.y) < 100)
         return "Leave room around the pipe.";
-    var D = T.defense || (T.defense = { devices: [], hazards: [], events: [], eventId: 0 });
-    if (D.devices.length >= 24)
+    var D = T.defense;
+    if (D && D.devices.length >= 24)
         return "This pipe already has 24 defenses.";
-    if (D.devices.some(d => Math.hypot(x - d.x, y - d.y) < 65))
+    if (D && D.devices.some(d => Math.hypot(x - d.x, y - d.y) < 65))
         return "Too close to another defense.";
     if (!(P.inv[kind] > 0))
-        return "Craft " + kind + " at a camp first.";
+        return "Craft " + Type.label + " at a camp first.";
+    if (!D) D = T.defense = { devices: [], hazards: [], events: [], eventId: 0 };
     P.inv[kind]--;
     D.devices.push({ id: ++this.defenseId, kind: kind, x: x, y: y,
         durability: Type.profile.durability || 1, readyAt: this.elapsed });
-    return kind + " placed.";
+    return Type.label + " placed.";
 };
 
 // Start the real wave only AFTER the full warning countdown. Fixed-step combat
@@ -211,6 +223,38 @@ GameData.prototype.defenseEvent = function(D, event) {
     if (D.events.length > 32) D.events.shift();
 };
 
+// A triggered trap is spent immediately. Trap B leaves a timed damage area.
+GameData.prototype.triggerTrap = function(D, device, profile, nearby) {
+    if (!nearby.some(N => N.distance <= profile.trigger)) return;
+    if (profile.duration) {
+        D.hazards.push({ id: device.id, x: device.x, y: device.y, radius: profile.radius,
+            damage: profile.damage, tick: profile.tick, nextTick: this.elapsed,
+            until: this.elapsed + profile.duration });
+    } else {
+        for (var N of nearby) {
+            if (N.distance > profile.radius) continue;
+            N.enemy.hp = Math.max(0,N.enemy.hp - profile.damage);
+            if (profile.slow) N.enemy.slowUntil = this.elapsed + profile.slow;
+        }
+        this.defenseEvent(D, { kind: "trap", x: device.x, y: device.y, radius: profile.radius,
+            color: profile.effectColor || profile.color });
+    }
+    device.durability = 0;
+};
+
+// Fire at the nearest enemies in range, bounded by the burst size and remaining shots.
+GameData.prototype.fireTurret = function(D, device, profile, nearby) {
+    var targets = nearby.filter(N => N.distance <= profile.range).sort((a,b) => a.distance - b.distance);
+    var shots = Math.min(profile.shots,device.durability,targets.length);
+    for (var i=0; i<shots; i++) {
+        var E = targets[i].enemy;
+        E.hp = Math.max(0,E.hp - profile.damage);
+        this.defenseEvent(D, { kind: "shot", x: E.x, y: E.y, fromX: device.x, fromY: device.y });
+    }
+    if (shots) device.readyAt = this.elapsed + profile.cooldown;
+    device.durability -= shots;
+};
+
 GameData.prototype.stepDefense = function(R, seconds) {
     var D = R.target.defense;
     var enemies = R.enemies;
@@ -229,39 +273,16 @@ GameData.prototype.stepDefense = function(R, seconds) {
     if (D) {
         for (var device of D.devices) {
             var profile = DEFENSE_TYPES[device.kind].profile;
+            if (this.elapsed + TIME_EPSILON < device.readyAt) continue;
             var nearby = enemies.filter(E => E.hp > 0).map(E => ({ enemy: E,
                 distance: Math.hypot(E.x - device.x, E.y - device.y) }));
-            if (device.kind.indexOf("trap") === 0) {
-                if (!nearby.some(N => N.distance <= profile.trigger)) continue;
-                if (profile.duration) {
-                    // Trap B's lingering effect follows the original five-second lifetime.
-                    D.hazards.push({ id: device.id, x: device.x, y: device.y, radius: profile.radius,
-                        damage: profile.damage, tick: profile.tick, nextTick: this.elapsed,
-                        until: this.elapsed + profile.duration });
-                } else {
-                    for (var N of nearby) {
-                        if (N.distance > profile.radius) continue;
-                        N.enemy.hp = Math.max(0, N.enemy.hp - profile.damage);
-                        if (profile.slow) N.enemy.slowUntil = this.elapsed + profile.slow;
-                    }
-                    this.defenseEvent(D, { kind: "trap", x: device.x, y: device.y, radius: profile.radius });
-                }
-                device.durability = 0;
-            } else if (this.elapsed >= device.readyAt) {
-                nearby.sort((a, b) => a.distance - b.distance);
-                var targets = nearby.filter(N => N.distance <= profile.range).slice(0, Math.min(profile.shots, device.durability));
-                for (var N of targets) {
-                    N.enemy.hp = Math.max(0, N.enemy.hp - profile.damage);
-                    device.durability--;
-                    this.defenseEvent(D, { kind: "shot", x: N.enemy.x, y: N.enemy.y, fromX: device.x, fromY: device.y });
-                }
-                if (targets.length) device.readyAt = this.elapsed + profile.cooldown;
-            }
+            if (profile.trigger) this.triggerTrap(D,device,profile,nearby);
+            else this.fireTurret(D,device,profile,nearby);
         }
         D.devices = D.devices.filter(d => d.durability > 0);
-        D.hazards = D.hazards.filter(H => this.elapsed < H.until);
+        D.hazards = D.hazards.filter(H => this.elapsed + TIME_EPSILON < H.until);
         for (var H of D.hazards) {
-            if (this.elapsed + 1e-9 < H.nextTick) continue;
+            if (this.elapsed + TIME_EPSILON < H.nextTick) continue;
             H.nextTick += H.tick;
             for (var E of enemies) {
                 if (E.hp > 0 && Math.hypot(E.x - H.x, E.y - H.y) <= H.radius)
@@ -278,8 +299,8 @@ GameData.prototype.stepDefense = function(R, seconds) {
 };
 
 GameData.prototype.attackDefense = function(T, x, y) {
-    var R = this.raids.find(R => R.target === T && R.phase === "combat");
-    if (!R || this.defenseTarget !== T || this.elapsed + 1e-9 < (R.playerAttackAt || 0)) return 0;
+    var R = this.raidFor(T);
+    if (!R || R.phase !== "combat" || this.defenseTarget !== T || this.elapsed + TIME_EPSILON < (R.playerAttackAt || 0)) return null;
     R.playerAttackAt = this.elapsed + 0.8;
     var hits = 0;
     for (var E of R.enemies) {
@@ -337,34 +358,33 @@ GameData.prototype.checkWaterRecovery = function(T) {
 GameData.prototype.atDawn = function() {
     for (var key in this.towns) this.towns[key].consumeWater(this.townDemand);
     this.updateShortages();
-    var targets = Object.create(null), exposed = 0;
+    var candidates = [];
     for (var key in this.pipes) {
         var T = this.pipes[key], G = this.nearestGuard(T);
         if (!T.pipeNetwork || !G)
             continue;
-        exposed++;
-        var gkey = G.tile.x + "," + G.tile.y;
-        if (!targets[gkey] || G.distance < targets[gkey].distance)
-            targets[gkey] = { guard: G.tile, target: T, distance: G.distance };
+        candidates.push({guard:G.tile,target:T});
     }
+    var exposed = candidates.length;
     this.addSuspicion(exposed ? Math.min(15, 3 + 2 * exposed) : -5);
     this.highDawns = this.suspicion >= this.raidThreshold ? this.highDawns + 1 : 0;
-    if (this.day < 3 || this.highDawns < this.raidDelayDays)
-        return;
-    var count = 0, busy = Object.create(null), targeted = Object.create(null);
-    for (var i = 0; i < this.raids.length; i++) {
-        var R = this.raids[i];
-        busy[[R.guard.x, R.guard.y]] = true;
-        targeted[[R.target.x, R.target.y]] = true;
-    }
-    for (var key in targets) {
-        if (this.raids.length >= this.raidLimit)
-            break;
-        var R = targets[key];
-        var targetKey = R.target.x + "," + R.target.y;
-        if (busy[key] || targeted[targetKey])
-            continue;
-        targeted[targetKey] = true;
+    if (!exposed || this.day < 3 || this.highDawns < this.raidDelayDays || this.raids.length >= this.raidLimit) return;
+
+    // At an eligible dawn, higher suspicion increases the chance and size of a raid.
+    // Draw targets without replacement. A tower can send only one active patrol.
+    var risk = (this.suspicion-this.raidThreshold)/(100-this.raidThreshold);
+    if (Math.random() >= 0.65 + 0.35*risk) return;
+    var count = 0;
+    var busy = new Set(this.raids.map(R => R.guard));
+    var targeted = new Set(this.raids.map(R => R.target));
+    while (candidates.length && this.raids.length < this.raidLimit) {
+        var index = Math.floor(Math.random()*candidates.length);
+        var R = candidates[index];
+        candidates[index] = candidates[candidates.length-1];
+        candidates.pop();
+        if (busy.has(R.guard) || targeted.has(R.target)) continue;
+        busy.add(R.guard);
+        targeted.add(R.target);
         var origin = R.guard.entrancePos || { x: (R.guard.x + 0.5) * 300, y: (R.guard.y + 0.5) * 300 };
         this.raids.push({
             id: ++this.raidId,
@@ -447,20 +467,19 @@ GameData.prototype.finishRaids = function() {
             if (R.phase === "warning" && this.elapsed >= R.end) this.startDefense(R);
             continue;
         }
-        if (this.elapsed + 1e-9 < R.phaseUntil) continue;
+        if (this.elapsed + TIME_EPSILON < R.phaseUntil) continue;
         this.stepDefense(R, COMBAT_STEP);
         R.phaseUntil += COMBAT_STEP;
-        if (!this.resolveDefense(R) && R.pipeHP > 0) continue;
+        var success = this.resolveDefense(R);
+        if (!success && R.pipeHP > 0) continue;
         this.raids.splice(i, 1);
-        if (this.resolveDefense(R)) {
+        this.lastDefense = R.target.lastDefense = {target:R.target,success:success,raidId:R.id};
+        if (success) {
             if (R.target.defense) R.target.defense.hazards = [];
-            this.lastDefense = { target: R.target, success: true, raidId: R.id };
             this.message = "Pipe defended! Patrol repelled.";
             continue;
         }
-        this.lastDefense = { target: R.target, success: false, raidId: R.id };
         R.target.breakPipe();
-        R.target.pipeDamaged = true;
         this.pipesDestroyed++;
         this.lastRaid = { day: this.day, x: R.target.x, y: R.target.y, time: this.elapsed };
         this.message = "Guards destroyed pipe at (" + R.target.x + ", " + R.target.y + ").";
@@ -556,13 +575,6 @@ GameData.prototype.updateWater = function() {
         this.supplyNetwork(R);
     }
     // Town consumption happens once at dawn, independent of clock speed.
-};
-
-GameData.prototype.collectWater = function(T, P) {
-    if (T.buildList.indexOf("well") === -1)
-        return 0;
-    this.registerWell(T);
-    return T.collectWater(P);
 };
 
 GameData.prototype.deliverWater = function(T, P) {

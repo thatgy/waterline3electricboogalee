@@ -14,6 +14,7 @@ export function make() {
     hud.add();
     if (world)
       world.startScene();
+    add([rect(width(), 130), pos(0, height() - 130), color(rgb(35, 35, 35)), opacity(0.85), fixed(), z(1000)]);
     const marketHint = add([text("", { size: 24 }), pos(20, height() - 55), color(WHITE), fixed(), z(1001)]);
     const waterHint = add([text("", { size: 20 }), pos(20, height() - 115), color(WHITE), fixed(), z(1001)]);
     const raidHint = add([text("", { size: 20 }), pos(20, height() - 85), color(WHITE), fixed(), z(1001)]);
@@ -56,24 +57,22 @@ export function make() {
       else if (playerData.inv.scrap < 1)
         notice = "Need 1 scrap for the town pipe.";
       else {
-        playerData.inv.scrap--;
-        townTile.placepipe();
+        if (townTile.placepipe()) playerData.inv.scrap--;
         notice = "Town pipe installed.";
       }
       noticeUntil = world.elapsed + 4;
     });
     onButtonPress("defend", () => {
-      if (market || !townTile || !townTile.pipeNetwork)
-        return;
-      if (world.suspicion < world.raidThreshold && !world.raids.some(R => R.target === townTile)) {
-        notice = "Defense opens at suspicion " + world.raidThreshold + ".";
+      if (market) return;
+      if (!world.canDefend(townTile)) {
+        notice = townTile && townTile.pipeNetwork ? "Defense opens at suspicion " + world.raidThreshold + " or during a raid." : "Install the town pipe first.";
         noticeUntil = world.elapsed + 4;
         return;
       }
       world.defenseTarget = townTile;
       world.arenaReturn = "town";
       playerData.hideInventory();
-      go("arena", { playerData, gameData });
+      go("arena", { playerData, gameData, returnPosition: vec2(player.pos.x, player.pos.y) });
     });
     onKeyPress("escape", closeMarket);
     onButtonPress("inventory", () => {
@@ -100,7 +99,7 @@ export function make() {
       if (market)
         market.select(-1);
     });
-    onButtonPress("moveDown", () => {
+    onButtonPress("marketDown", () => {
       if (market)
         market.select(1);
     });
@@ -118,7 +117,8 @@ export function make() {
         return;
       waterHint.text = world.getWaterText(townTile);
       raidHint.text = world.getRaidText();
-      stallSign.text = world.isNight ? "Night market [M]" : "Market closed";
+      // KAPLAY parses square brackets as styled-text markup.
+      stallSign.text = world.isNight ? "Night market (M / RB)" : "Market closed";
       stall.color = world.isNight ? rgb(92, 111, 98) : rgb(87, 64, 42);
       if (market && !world.isNight) {
         closeMarket();

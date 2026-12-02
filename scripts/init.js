@@ -19,15 +19,15 @@ export function init() {
         keyboard: ["right", "d"],
         gamepad: ["dpad-right"],
       },
-      placeTurret: { keyboard: ["f"], gamepad: ["rtrigger"] },
       inventory: { keyboard: ["e", "i"], gamepad: ["start"] },
       dig: { keyboard: ["q"], gamepad: ["west"] },
       pipe: { keyboard: ["p"], gamepad: ["east"] },
       water: { keyboard: ["v"], gamepad: ["south"] },
       rest: { keyboard: ["n"], gamepad: ["north"] },
       market: { keyboard: ["m"], gamepad: ["rshoulder"] },
+      marketDown: { keyboard: ["down"], gamepad: ["dpad-down"] },
       grid: { keyboard: ["g"], gamepad: ["select"] },
-      defend: { keyboard: ["f"], gamepad: ["rtrigger"] },
+      defend: { keyboard: ["f"], gamepad: ["rtrigger"] }, // enter arena or deploy there
       informant: { keyboard: ["b"], gamepad: ["south"] },
       steal: { keyboard: ["q"], gamepad: ["west"] },
       confirm: { keyboard: ["enter"], gamepad: ["south"] },
@@ -72,7 +72,6 @@ function loadSprites() {
   loadSprite("scrap", "assets/sprites/items/scrap.png");
   loadSprite("wires", "assets/sprites/items/wires.png"); // TODO: PLACEHOLDER
   loadSprite("nails", "assets/sprites/items/nails.png"); // TODO: PLACEHOLDER
-  loadSprite("plastic", "assets/sprites/items/plastic.png"); // TODO: PLACEHOLDER
   loadSprite("plastic", "assets/sprites/items/plastic.png");
   loadSprite("gunpowder", "assets/sprites/items/gunpowder.png")
   

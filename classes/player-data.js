@@ -17,12 +17,12 @@ export class PlayerData {
       "nails": 0,
       "gunpowder": 0,
       
-      // Turrets TODO: IMPLEMENT
+      // Turrets
       "turretA": 0, 
       "turretB": 0,
       "turretC": 0,
       
-      // Traps TODO: IMPLEMENT
+      // Traps
       "trapA": 0,
       "trapB": 0,
       "trapC": 0,
@@ -34,12 +34,22 @@ export class PlayerData {
     
   }
   
+  // Check the entire recipe first so a failed craft never spends supplies.
+  craft(itemName, recipe) {
+    const materials = Object.entries(recipe);
+    if(materials.some(([name, count]) => (this.inv[name] || 0) < count)) return false;
+    for(const [name, count] of materials) this.inv[name] -= count;
+    this.inv[itemName] = (this.inv[itemName] || 0) + 1;
+    return true;
+  }
+
   makePlayer(newScale = vec2(0.13)) {
     if(this.gameObj && this.gameObj.exists()) {
       this.gameObj.pos = this.spawnPos;
       this.gameObj.scale = newScale;
       return this.gameObj;
     }
+    // KAPLAY clears scene objects and their input handlers on transition.
     this.gameObj = add([
       sprite("player"),
       pos(this.spawnPos),
@@ -51,11 +61,6 @@ export class PlayerData {
       "player"
     ]);
     
-    // this.gameObj.onCollide("arena", () => {
-    //   this.spawnPos = vec2(width() / 2, height() / 2);
-    //   go("arena", this);
-    // });
-  
     return this.gameObj;
   }
   
@@ -148,37 +153,22 @@ export class PlayerData {
       z(0),
     ]);
     
-    const itemVal = newContainer.get("count")[0].add([
-        text(this.inv[itemName], {
-          size: 25,
-        }),
-        anchor("center"),
-        pos(0, 0)
-      ]);
-
-
+    this.addCount(newContainer, itemName);
     return newContainer;
   }
   
   makeTurretContainer(containerPos, turretName) {
     const newContainer = this.makeContainer(containerPos);
     
-    const turretModels = [[      // TODO: Use constructor to get model instead
+    const turretSprite = newContainer.add([
       rect(70, 70, { radius: 16 }),
       color(rgb(42, 112, 135)),
       anchor("center"),
-    ]];
-    const turretSprite = newContainer.add(turretModels[0]);
+    ]);
     turretSprite.color = {turretA: rgb(42, 112, 135), turretB: rgb(42, 135, 42), turretC: rgb(135, 42, 42)}[turretName];
     newContainer.add([text(turretName.slice(-1), {size: 24}), anchor("center"), color(WHITE)]);
     
-    const itemVal = newContainer.get("count")[0].add([
-        text(this.inv[turretName], {
-          size: 25,
-        }),
-        anchor("center"),
-        pos(0, 0)
-      ]);
+    this.addCount(newContainer, turretName);
     
     return newContainer;
     
@@ -191,13 +181,21 @@ export class PlayerData {
     newContainer.add([circle(28), anchor("center"), color(trapColors[trapName])]);
     newContainer.add([text(trapName.slice(-1), {size: 24}), anchor("center"), color(WHITE)]);
     
-    const itemVal = newContainer.get("count")[0].add([
-      text(this.inv[trapName], { size: 25 }),
-      anchor("center"),
-      pos(0, 0)
-    ])
+    this.addCount(newContainer, trapName);
     
     return newContainer;
+  }
+
+  addCount(container, itemName) {
+    const count = container.get("count")[0].add([
+      text(String(this.inv[itemName]), { size: 25 }),
+      anchor("center"),
+      pos(0, 0)
+    ]);
+    count.onUpdate(() => {
+      const quantity = String(this.inv[itemName]);
+      if(count.text !== quantity) count.text = quantity;
+    });
   }
   
   makeContainer(containerPos) {

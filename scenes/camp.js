@@ -1,13 +1,12 @@
 import { HUD } from "../classes/hud.js";
-import { TurretA, TurretB, TurretC } from "../classes/turrets/turret.js";
-import { TrapA, TrapB, TrapC } from "../classes/traps/trap.js"
+import { DEFENSE_TYPES } from "../classes/game-data.js";
 
 export function make() {
   scene("camp", ({playerData, gameData}) => {
     
     setBackground(rgb(198, 178, 128));
     
-    const player = makePlayer(playerData, gameData);
+    makePlayer(playerData, gameData);
     const world = gameData;
     if(world){
       world.startScene();
@@ -15,7 +14,7 @@ export function make() {
       hud.add();
       const status = add([text("",{size:20}),pos(20,height()-70),fixed(),color(WHITE),z(1001)]);
       onButtonPress("rest", () => world.advance(world.timeLeft));
-      onUpdate(()=>{hud.update();status.text="N: Rest until next phase | "+world.getRaidText();});
+      onUpdate(()=>{hud.update();status.text="N / North Rest | Walk to the workbench to craft\n"+world.getRaidText();});
     }
   
     
@@ -40,7 +39,7 @@ export function make() {
       scale(0.60)
     ]);
     
-    const exit = add([
+    add([
       rect(200, 100),
       pos(width() / 2 - 100, 0),
 
@@ -57,6 +56,7 @@ export function make() {
       area(),
       pos(100, 600)
     ]);
+    craftingTable.add([text("Workbench", {size: 32}), pos(200, 42), anchor("center"), color(WHITE)]);
     
     craftingTable.onCollide("player", () => {
       playerData.showInventory(false);
@@ -84,12 +84,8 @@ export function make() {
   }) // END SCENE
 }
 
-// Existing device classes own their recipes. These labels describe in-game costs.
-const craftTypes = [TrapA, TrapB, TrapC, TurretA, TurretB, TurretC];
-const craftLabels = ["1. Trap A", "2. Trap B", "3. Trap C", "4. Turret A", "5. Turret B", "6. Turret C"];
-const craftCosts = ["3 scrap / 3 gunpowder / 1 wires", "2 scrap / 4 gunpowder / 1 wires / 1 battery",
-  "2 scrap / 2 rope / 1 nails", "3 scrap / 1 battery / 1 wires",
-  "6 scrap / 2 battery / 3 wires", "3 scrap / 1 battery / 1 wires / 5 nails"];
+// Keep the workbench labels and costs in sync with the actual recipes.
+const craftTypes = Object.values(DEFENSE_TYPES);
 
 function refreshCraftingMenu(menu) {
   for(let i = 0; i < menu.rows.length; i++) {
@@ -107,10 +103,8 @@ function selectCraft(delta) {
 function craftSelected(playerData) {
   const menu = get("crafting")[0];
   if(!menu) return;
-  const success = craftTypes[menu.selected].craft(playerData);
-  menu.result.text = success ? "Crafted " + craftLabels[menu.selected].slice(3) : "Not enough materials";
-  playerData.hideInventory();
-  playerData.showInventory(false);
+  const Type = craftTypes[menu.selected];
+  menu.result.text = Type.craft(playerData) ? "Crafted " + Type.label : "Not enough materials";
   refreshCraftingMenu(menu);
 }
 
@@ -136,11 +130,13 @@ function showCraftingMenu(playerData) {
   
   craftingMenu.selected = 0;
   craftingMenu.rows = [];
-  craftingMenu.result = craftingMenu.add([text("Choose a device", {size: 22}), pos(30, 740)]);
+  craftingMenu.result = craftingMenu.add([text("Enter / South crafts the selected device", {size: 22}), pos(30, 740)]);
   for(let i = 0; i < craftTypes.length; i++) {
+    const Type = craftTypes[i];
+    const cost = Object.entries(Type.recipe).map(([item, count]) => count + " " + item).join(" / ");
     const row = craftingMenu.add(makeCraftContainer(vec2(30, 90 + 105 * i)));
-    row.add([text(craftLabels[i], {size: 23}), pos(12, 12), color(WHITE)]);
-    row.add([text(craftCosts[i], {size: 17}), pos(12, 50), color(WHITE)]);
+    row.add([text((i + 1) + ". " + Type.label, {size: 23}), pos(12, 12), color(WHITE)]);
+    row.add([text(cost, {size: 17}), pos(12, 50), color(WHITE)]);
     row.onClick(() => { craftingMenu.selected = i; craftSelected(playerData); });
     craftingMenu.rows.push(row);
   }
@@ -178,7 +174,6 @@ function makePlayer(playerData, gameData) {
   const player = playerData.makePlayer(vec2(0.17));
   
   const SPEED = 500;
-  playerData.gameObj.speed = 600;
   onButtonDown("moveUp", () => {
     player.move(0, -SPEED);
   });
@@ -205,6 +200,8 @@ function makePlayer(playerData, gameData) {
   let wasMoving = false;
 
   onUpdate(() => {
+    player.pos.x = Math.max(50, Math.min(width() - 50, player.pos.x));
+    player.pos.y = Math.max(100, Math.min(height() - 100, player.pos.y));
     const moving = player.pos.x !== oldX || player.pos.y !== oldY;
     oldX = player.pos.x;
     oldY = player.pos.y;
@@ -224,7 +221,6 @@ function makePlayer(playerData, gameData) {
   
   player.onCollide("exit", () => {
     playerData.hideInventory();
-    playerData.spawnPos = vec2(1150, 150);
     go("desert", ({playerData, gameData}))
   });
   

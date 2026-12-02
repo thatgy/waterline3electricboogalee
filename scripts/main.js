@@ -8,10 +8,11 @@ import { GameData } from "../classes/game-data.js";
 import { TileNode, TownTile, CampTile } from "../classes/tilenode.js";
 import { init } from "./init.js";
 
-nn.on("load", function(){
+window.addEventListener("load", function(){
     init();
     var playerData = new PlayerData();
     var gameData = new GameData();
+    // Set the world before make() generates the authored spawn tiles.
     TileNode.world = gameData;
 
     desert.make({TileNode:TileNode, TownTile:TownTile, CampTile:CampTile});
