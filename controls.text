@@ -1,0 +1,103 @@
+WATERLINE — CONTROLS
+====================
+Keyboard and standard-mapped controllers. Face button names describe physical
+positions: South = bottom, East = right, West = left, North = top.
+Xbox A/B/X/Y; Nintendo B/A/Y/X, respectively. LB/RB are shoulder buttons;
+LT/RT are triggers. Click the game canvas first to give it focus.
+
+GENERAL
+WASD or arrows        D-pad or left stick       Move
+E / I                 Start                    Toggle inventory
+
+DESERT
+Q                     West                     Dig (once per tile)
+P                     East                     Install/repair pipe (1 scrap)
+V                     South                    Collect up to 3 L from a well
+F                     RT                       Enter pipe-defense arena
+N                     North                    Rest near a camp until next phase
+G                     Select                   Toggle debug grid
+Walk into a town, camp, or guard tower to enter it.
+Arena entry requires an installed pipe and suspicion >= 60, or an active raid.
+You may enter while standing on a pipe or within 180 world pixels of a
+threatened pipe's marker. Returning to the desert restores your world position.
+
+TOWNS (night markets are exclusive to towns)
+M                     RB                       Open/close night market after dark
+P                     East                     Install town pipe (1 scrap)
+V                     South                    Deliver up to 3 L to reservoir
+F                     RT                       Enter defense of town pipe
+B / S                 LB                       Buy / sell mode (LB toggles)
+Up / Down             D-pad up/down            Select market row
+1–7                   (select row + South)     Trade specific item
+Enter                 South                    Trade selected row
+Esc / P               East                     Close open market (no scrap spent)
+Walk through the bottom exit to return to the desert.
+Use Down arrow rather than S to navigate without changing to sell mode.
+Water purchases draw from the actual town reservoir.
+
+GUARD TOWERS (no market)
+B                     South                    Pay informant ($25, -30 suspicion)
+Q                     West                     Steal supplies (+20 day/+12 night)
+Esc                   East                     Return to desert
+Each action is available once per game day per tower. Already dispatched guards
+are not recalled by bribery. Guard towers are marked on the desert map.
+
+CAMP (no market)
+N                     North                    Rest until next phase
+Walk onto the crafting table to open the original crafting/inventory interface.
+Z / X                 LB / RB                  Select previous/next device
+Enter / T             South / LT               Craft selected device
+1–6 or click a row                             Craft a particular device
+Esc                   East                     Close crafting menu
+Walk away from the table to close the interface. Top exit returns to desert.
+All six types have individual in-game costs and inventory counts.
+
+ARENA — REAL PIPE DEFENSE
+WASD / arrows         D-pad or left stick       Move around arena
+Z / X                 LB / RB                  Select defense type
+1–6                                            Select type directly
+F / Enter             RT / South               Place selected device at your feet
+Space                 West                     Close-range attack (0.8s cooldown)
+E / I                 Start                    Inventory
+Esc                   East                     Return to previous scene
+The bottom EXIT button may also be clicked.
+
+Defenses are placed in world-space arena positions, not four fixed slots.
+You must craft a device first. Placement consumes exactly one device; it cannot
+be placed directly on the pipe or overlap another device. Max 24 per pipe.
+1 Trap A: one-use local hit.
+2 Trap B: lingering five-second area effect.
+3 Trap C: one-use slowing effect.
+4 Turret A: single-target turret.
+5 Turret B: multiple-target turret.
+6 Turret C: rapid-fire turret.
+Turrets have finite durability; traps are consumed when triggered. Unspent
+traps and surviving turrets remain attached to this pipe between battles.
+Guards advance from the northern edge toward the pipe. Protect its integrity.
+The player can attack nearby guards; attacks are fictional game mechanics.
+Leaving the arena does not pause, restart, or automatically win the battle.
+Defense effects and guard positions continue in the shared simulation.
+On failure the actual pipe is removed and the existing BFS recomputes networks.
+A replacement pipe starts with no defenses. On success the pipe remains intact.
+
+CLOCK, RAIDS AND WATER
+The uploaded repository's test timing is preserved: 10 seconds of day, 90 of
+night. Set the DayNightCycle.call(this, 10, 90) arguments in game-data.js to
+change the durations. A single clock persists through gameplay scenes.
+Suspicion of 60+ at two successive dawns triggers nearby patrols (maximum two
+active patrols). A patrol follows the player's last desert position for 12
+seconds, travels to its assigned pipe, then allows a 25-second warning period.
+Only after that window does the combat wave begin. The arena is available
+before and during the warning period. Resting advances all deadlines and battles.
+Towns start with 50 L and consume 10 L each completed day. After five full days,
+low-reserve, unconnected towns can be selected for a shortage (65% daily chance,
+maximum one active shortage and two-day cooldown). Other towns receive reserve
+deliveries. Restore a shortage town to 10 L with carried or piped water.
+Wells refill on a five-second tick and feed connected towns through the existing
+notable-tile list. Ordinary pipes are not scanned to distribute water.
+
+INSTALLATION
+Extract this update into the existing repository root, overwriting the named
+files. Keep the original assets, index.html, main.js and all unlisted files.
+Serve over HTTP (e.g. python -m http.server 8000) and open localhost:8000.
+The existing index.html loads its pinned KAPLAY and netnet scripts from CDNs.
